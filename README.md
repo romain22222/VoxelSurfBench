@@ -78,10 +78,14 @@ from the GT mesh), creates the `.binvox` input and computes DGtal visibility nor
 
 ```
 python dataPreparation/prepare_shape.py \
-    --mesh "\\wsl.localhost\Ubuntu\home\romain22222\VolGallery\Octaflower\octa-flower17k.stl" \\
-    --shape-dir experiments/shapes/octaflower \
+    --mesh path/to/gt \
+    --shape-dir path/to/experiment/base \
     --resolution 64
 ```
+
+Replace `path/to/gt` with the source mesh path and `path/to/experiment/base` with the output shape directory. By default,
+the output directory is `experiments/shapes/<shapeName>`. See the [data preparation README](dataPreparation/README.md) for
+details and more options.
 
 Pass `--rotation X Y Z` for extrinsic XYZ Euler angles in degrees, or `--random-rotation` to sample each angle from an
 equal mixture of Gaussians centered at 25° and 65° (σ = 5°; 3σ reaches 10°–40° or 50°–80°). The distribution is not

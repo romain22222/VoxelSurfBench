@@ -15,11 +15,14 @@ temporary compatibility patch for headless `--saveNormals` export; it can be rem
 
 ```
 python dataPreparation/prepare_shape.py \
-    --mesh "\\wsl.localhost\Ubuntu\home\romain22222\VolGallery\Octaflower\octa-flower17k.stl" \
-    --shape-dir experiments/shapes/octaflower \
+    --mesh path/to/gt \
+    --shape-dir path/to/experiment/base \
     --resolution 64 \
     --rotation 20 35 10
 ```
+
+Replace `path/to/gt` with the source mesh path and `path/to/experiment/base` with the output shape directory. By default,
+the output directory is `experiments/shapes/<shapeName>`.
 
 The output includes `gt/gt.ply`, `gt/octaflower.ply` (points sampled from the `.vol` surface), `gt/shape.vol`,
 `gt/shape.binvox`, `gt/visnormals.xyz`, `gt/source.stl`, and a `gt/source.json` manifest. The point count, random seed,
