@@ -93,6 +93,29 @@ def _normalize_mesh(
     return mesh, center, scale
 
 
+def _apply_morphology(grid: np.ndarray, operation: str, iterations: int) -> np.ndarray:
+    if operation == "none":
+        return grid.copy()
+
+    reducer = np.maximum if operation == "dilation" else np.minimum
+    result = grid.copy()
+    for _ in range(iterations):
+        updated = result.copy()
+        for axis in range(3):
+            for direction in (-1, 1):
+                source = [slice(None)] * 3
+                target = [slice(None)] * 3
+                if direction < 0:
+                    source[axis] = slice(None, -1)
+                    target[axis] = slice(1, None)
+                else:
+                    source[axis] = slice(1, None)
+                    target[axis] = slice(None, -1)
+                updated[tuple(target)] = reducer(updated[tuple(target)], result[tuple(source)])
+        result = updated
+    return result
+
+
 def _sample_random_euler_xyz(rng: np.random.Generator) -> np.ndarray:
     intervals = np.array([[10.0, 40.0], [50.0, 80.0]])
     interval_indices = rng.integers(0, len(intervals), size=3)
@@ -173,6 +196,10 @@ def _prepare_single_shape(args: argparse.Namespace) -> Path:
     grid[tuple(indices[inside].T)] = 255
     if not grid.any():
         raise ValueError("Voxelization is empty; check the input mesh and resolution.")
+    occupied_before_morphology = int(np.count_nonzero(grid))
+    grid = _apply_morphology(grid, args.morphology, args.morphology_iterations)
+    if not grid.any():
+        raise ValueError("Morphology removed every occupied voxel; reduce the erosion iterations.")
 
     vol_handler = importlib.import_module("3dObjectHandlers.vol")
     from common import get_handler, load_grid_from_vol, voxel_quads
@@ -213,7 +240,13 @@ def _prepare_single_shape(args: argparse.Namespace) -> Path:
         },
         "voxelization": {
             "method": "trimesh.voxelized(pitch=1/resolution).fill()",
+            "occupied_voxels_before_morphology": occupied_before_morphology,
             "occupied_voxels": int(np.count_nonzero(grid)),
+        },
+        "morphology": {
+            "operation": args.morphology,
+            "iterations": args.morphology_iterations,
+            "connectivity": "6-neighbor axis-aligned cross; outside-domain neighbors are ignored",
         },
         "visibility_normals": {
             "method": "DGtal visibilityLattices",
@@ -272,6 +305,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--gridstep", type=float, default=1.0)
     parser.add_argument("--radius", type=int, default=5)
+    parser.add_argument(
+        "--morphology",
+        choices=("none", "dilation", "erosion"),
+        default="none",
+        help="Apply a 6-neighbor voxel dilation or erosion before writing the benchmark inputs.",
+    )
+    parser.add_argument("--morphology-iterations", type=int, default=1)
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     if args.resolution < 2:
@@ -284,6 +324,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--gridstep must be positive.")
     if args.radius < 1:
         parser.error("--radius must be positive.")
+    if args.morphology_iterations < 1:
+        parser.error("--morphology-iterations must be positive.")
     if args.rotation is not None and not np.isfinite(args.rotation).all():
         parser.error("--rotation angles must be finite.")
     return args
