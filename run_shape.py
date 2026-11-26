@@ -21,6 +21,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--methods-file", type=Path, default=METHODS_FILE)
     parser.add_argument("--python", type=str, default=None, help="Python executable forced for Python-based methods.")
     parser.add_argument("--surface-samples", type=int, default=100000)
+    parser.add_argument(
+        "--simplify-face-ratio",
+        type=float,
+        default=None,
+        help="Optionally decimate the raw output mesh before alignment/metrics (for example 0.1 keeps about 10%% of faces).",
+    )
     parser.add_argument("--overwrite", action="store_true", help="Re-run methods even if their results already exist.")
     parser.add_argument(
         "--recenter-only",
@@ -34,6 +40,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    if args.simplify_face_ratio is not None and not 0 < args.simplify_face_ratio <= 1:
+        raise SystemExit("--simplify-face-ratio must be in (0, 1].")
     if args.recenter_only and (args.overwrite or args.dry_run):
         raise SystemExit("--recenter-only cannot be combined with --overwrite or --dry-run.")
     registry = load_registry(args.methods_file)
@@ -58,6 +66,7 @@ def main() -> int:
                     method,
                     methods_file=args.methods_file,
                     surface_samples=args.surface_samples,
+                    simplify_face_ratio=args.simplify_face_ratio,
                 )
                 statuses[method] = "success"
             except Exception as exc:
@@ -72,6 +81,7 @@ def main() -> int:
                 dry_run=args.dry_run,
                 surface_samples=args.surface_samples,
                 python_executable=args.python,
+                simplify_face_ratio=args.simplify_face_ratio,
             )
         print(f"[{statuses[method]}] {method}")
         if statuses[method] == "failed" and args.stop_on_error:

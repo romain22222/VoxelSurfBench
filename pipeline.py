@@ -132,6 +132,44 @@ def _volume_surface_mesh(vol_path: Path) -> trimesh.Trimesh:
     return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
 
 
+def _simplify_mesh(mesh: trimesh.Trimesh, face_ratio: float) -> tuple[trimesh.Trimesh, dict[str, int | float]]:
+    import pymeshlab
+
+    faces_before = len(mesh.faces)
+    target_faces = max(4, int(round(faces_before * face_ratio)))
+    if target_faces >= faces_before:
+        return mesh, {"faces_before": faces_before, "faces_after": faces_before, "target_face_ratio": face_ratio}
+
+    mesh_set = pymeshlab.MeshSet()
+    mesh_set.add_mesh(pymeshlab.Mesh(vertex_matrix=mesh.vertices, face_matrix=mesh.faces))
+    mesh_set.compute_normal_polygon_mesh_per_face()
+    mesh_set.meshing_decimation_quadric_edge_collapse(
+        targetfacenum=target_faces,
+        targetperc=0.0,
+        qualitythr=0.3,
+        boundaryweight=1,
+        preservenormal=False,
+        preservetopology=False,
+        optimalplacement=True,
+        planarquadric=False,
+        planarweight=0.001,
+        qualityweight=False,
+        autoclean=True,
+        selected=False,
+    )
+    simplified = mesh_set.current_mesh()
+    result = trimesh.Trimesh(
+        vertices=simplified.vertex_matrix(),
+        faces=simplified.face_matrix(),
+        process=False,
+    )
+    return result, {
+        "faces_before": faces_before,
+        "faces_after": len(result.faces),
+        "target_face_ratio": face_ratio,
+    }
+
+
 def _align_and_measure(
     *,
     inputs: GtInputs,
@@ -140,11 +178,17 @@ def _align_and_measure(
     aligned_path: Path,
     grid_dim: int,
     surface_samples: int,
-) -> tuple[dict[str, Any], dict[str, Any]]:
+    simplify_face_ratio: float | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     handler = get_handler(base_path)
     pred = handler.load(base_path)
     if not hasattr(pred, "faces"):
         raise ValueError("Method output is a point cloud; a triangle mesh is required")
+
+    postprocessing = None
+    if simplify_face_ratio is not None:
+        pred, face_counts = _simplify_mesh(pred, simplify_face_ratio)
+        postprocessing = {"operation": "quadric_edge_collapse", **face_counts}
 
     aligned, alignment = align_mesh(pred, spec.get("alignment"), grid_dim)
     aligned, recentering = recenter_mesh_to_reference(
@@ -160,7 +204,7 @@ def _align_and_measure(
         grid_dim,
         n_samples=surface_samples,
     )
-    return alignment, metrics
+    return alignment, metrics, postprocessing
 
 
 def is_done(shape_dir: Path, method: str) -> bool:
@@ -187,7 +231,10 @@ def execute_registered_method(
     dry_run: bool = False,
     surface_samples: int = 100000,
     python_executable: str | None = None,
+    simplify_face_ratio: float | None = None,
 ) -> dict[str, Any]:
+    if simplify_face_ratio is not None and not 0 < simplify_face_ratio <= 1:
+        raise ValueError("simplify_face_ratio must be in (0, 1].")
     inputs = load_gt_inputs(shape_dir)
     registry = load_registry(methods_file)
     if method not in registry:
@@ -271,16 +318,19 @@ def execute_registered_method(
                 else:
                     handler.save(get_handler(collected).load(collected), base_path)
 
-            alignment, metrics = _align_and_measure(
+            alignment, metrics, postprocessing = _align_and_measure(
                 inputs=inputs,
                 spec=spec,
                 base_path=base_path,
                 aligned_path=aligned_path,
                 grid_dim=grid_dim,
                 surface_samples=surface_samples,
+                simplify_face_ratio=simplify_face_ratio,
             )
             run_info["metrics"] = metrics
             run_info["alignment"] = alignment
+            if postprocessing is not None:
+                run_info["postprocessing"] = postprocessing
             run_info["status"] = "success"
         except Exception as exc:
             run_info["status"] = "failed"
@@ -304,8 +354,11 @@ def recenter_existing_method(
     *,
     methods_file: Path = METHODS_FILE,
     surface_samples: int = 100000,
+    simplify_face_ratio: float | None = None,
 ) -> dict[str, Any]:
     """Rebuild aligned outputs and metrics from an existing raw mesh without rerunning the method."""
+    if simplify_face_ratio is not None and not 0 < simplify_face_ratio <= 1:
+        raise ValueError("simplify_face_ratio must be in (0, 1].")
     inputs = load_gt_inputs(shape_dir)
     registry = load_registry(methods_file)
     if method not in registry:
@@ -317,13 +370,14 @@ def recenter_existing_method(
         raise FileNotFoundError(f"No {BASE_STEM}.<ext> mesh found for {method} in {mdir}")
     aligned_path = mdir / f"{ALIGNED_STEM}{base_path.suffix.lower()}"
     grid_dim = grid_dim_from_vol(inputs.vol)
-    alignment, metrics = _align_and_measure(
+    alignment, metrics, postprocessing = _align_and_measure(
         inputs=inputs,
         spec=registry[method],
         base_path=base_path,
         aligned_path=aligned_path,
         grid_dim=grid_dim,
         surface_samples=surface_samples,
+        simplify_face_ratio=simplify_face_ratio,
     )
 
     results_path = mdir / RESULTS_NAME
@@ -337,6 +391,10 @@ def recenter_existing_method(
             "alignment": alignment,
         }
     )
+    if postprocessing is not None:
+        results["postprocessing"] = postprocessing
+    else:
+        results.pop("postprocessing", None)
     files = dict(results.get("files") or {})
     files.update({"base": base_path.name, "aligned": aligned_path.name})
     log_path = mdir / LOG_NAME
@@ -356,10 +414,18 @@ def run_if_needed(
     dry_run: bool = False,
     surface_samples: int = 100000,
     python_executable: str | None = None,
+    simplify_face_ratio: float | None = None,
 ) -> str:
     """Run `method` on `shape_dir` unless already done. Returns 'skipped', 'success', 'dry-run' or 'failed'."""
     if not overwrite and not dry_run and is_done(shape_dir, method):
-        return "skipped"
+        try:
+            existing = read_json(method_dir(shape_dir, method) / RESULTS_NAME)
+            previous_ratio = (existing.get("postprocessing") or {}).get("target_face_ratio")
+            if previous_ratio == simplify_face_ratio:
+                return "skipped"
+        except (OSError, ValueError):
+            if simplify_face_ratio is None:
+                return "skipped"
     try:
         info = execute_registered_method(
             shape_dir=shape_dir,
@@ -368,6 +434,7 @@ def run_if_needed(
             dry_run=dry_run,
             surface_samples=surface_samples,
             python_executable=python_executable,
+            simplify_face_ratio=simplify_face_ratio,
         )
     except Exception as exc:  # noqa: BLE001
         print(f"[error] {shape_dir.name}/{method}: {exc}")
