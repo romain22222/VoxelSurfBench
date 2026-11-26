@@ -33,6 +33,19 @@ angles outside those ranges remain possible but unlikely. The random result is r
 angles and distribution are recorded in the manifest. Use `--overwrite` only when intentionally regenerating existing
 inputs.
 
+Optionally apply a 6-neighbor voxel operation to the filled grid before writing the `.vol`/`.binvox` files and deriving
+the point cloud and visibility normals:
+
+```
+python dataPreparation/prepare_shape.py --mesh path/to/source.stl --shape-dir experiments/shapes/example \
+    --resolution 64 --morphology dilation --morphology-iterations 1
+```
+
+`--morphology` accepts `none` (default), `dilation` or `erosion`; each iteration takes the maximum/minimum over the
+voxel itself and its in-domain axis-aligned neighbors. Out-of-domain neighbors are ignored, as in the DGtal-style C++
+snippet. The number of passes defaults to one. The chosen operation and before/after occupied voxel counts are recorded
+in `gt/source.json`; erosion that removes the entire volume is rejected.
+
 To generate several randomly rotated variants in one run, use `--random-rotation-count N`. The provided `--shape-dir`
 is then used as a base: for example, `--shape-dir experiments/shapes/octaflower --random-rotation-count 3` creates
 `octaflower_1`, `octaflower_2`, and `octaflower_3` as separate shape directories. Each variant uses a distinct seed,
