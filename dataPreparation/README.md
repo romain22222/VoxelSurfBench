@@ -3,10 +3,11 @@
 `prepare_shape.py` follows the DGNS data-preparation path for visibility-supervised NeuralPull, but starts from the
 original triangle mesh rather than a precomputed voxelization. It normalizes and voxelizes the mesh at an exact cubic
 resolution, writes the benchmark's `.vol` and NDC-compatible `.binvox` inputs, then samples the point cloud uniformly
-over the exposed voxel faces read back from the `.vol`. It also invokes the bundled DGtal `visibilityLattices` adapter to produce the
-visibility normals. An optional rotation can be applied to the source mesh before normalization and voxelization;
-the rotated bounds are normalized to fit the target cube, so the shape is not clipped. The point cloud is therefore
-derived from the voxelization, not sampled from the GT mesh.
+over the exposed voxel faces read back from the `.vol`. It currently invokes the bundled DGtal `visibilityLattices`
+adapter to produce the visibility normals. This path is temporary: it will be replaced by a script that invokes the
+DGtal shortcut directly; the migration PR is in progress. An optional rotation can be applied to the source mesh before
+normalization and voxelization; the rotated bounds are normalized to fit the target cube, so the shape is not clipped.
+The point cloud is therefore derived from the voxelization, not sampled from the GT mesh.
 
 Build the bundled visibility tool once with `python dataPreparation/visibilityLattices/build.py`. On Windows, building
 and execution use WSL2. Install the upstream C++ prerequisites (DGtal, Polyscope and OpenMP) in that WSL distribution.

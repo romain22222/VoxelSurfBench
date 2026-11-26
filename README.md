@@ -40,7 +40,8 @@ in voxel units and run information.
 | `recompute_metrics.py --measure all` | recalculate selected C++ metrics on existing successful runs |
 
 Common options of the runners: `--overwrite`, `--recenter-only`, `--stop-on-error`, `--dry-run`, `--python`,
-`--surface-samples`.
+`--surface-samples`, `--simplify-face-ratio` (optional mesh decimation before alignment and metrics; for example, `0.1`
+targets 10% of the faces). Decimation is disabled by default; `pymeshlab` is required when it is enabled.
 All experiment data belongs below `experiments/`, which is ignored by git. `run_method.py` and
 `recompute_metrics.py` search it recursively; use `--shapes-root experiments/shapes_128` to restrict the set.
 `methods.json` contains the bundled methods; add more with `add_method.py` before using the runners.
@@ -70,45 +71,22 @@ Source checkouts and virtual environments are ignored by Git.
 
 ## Preparing a shape
 
-`dataPreparation/prepare_shape.py` builds the benchmark inputs from an original triangle mesh (not an existing
-voxelization): it normalizes and voxelizes the mesh, samples the point cloud from the resulting `.vol` surface (not
-from the GT mesh), creates the `.binvox` input and computes DGtal visibility normals. Build the bundled tool once with
-`python dataPreparation/visibilityLattices/build.py`; on Windows the build and execution use WSL2. Its C++ dependencies
-(DGtal, Polyscope and OpenMP) must be installed in WSL.
+`dataPreparation/prepare_shape.py` generates the normalized GT, voxel volume, BINVOX input, surface point cloud and
+visibility normals from a source triangle mesh. Build the bundled visibility tool once with
+`python dataPreparation/visibilityLattices/build.py`; on Windows it uses WSL2 (DGtal, Polyscope and OpenMP must be
+available there).
 
 ```
-python dataPreparation/prepare_shape.py \
-    --mesh path/to/gt \
-    --shape-dir path/to/experiment/base \
-    --resolution 64
+python dataPreparation/prepare_shape.py --mesh path/to/source_mesh.obj \
+    --shape-dir path/to/experiment/shape --resolution 64
 ```
 
-Replace `path/to/gt` with the source mesh path and `path/to/experiment/base` with the output shape directory. By default,
-the output directory is `experiments/shapes/<shapeName>`. See the [data preparation README](dataPreparation/README.md) for
-details and more options.
+See the [data preparation guide](dataPreparation/README.md) for rotations, morphology and output details.
 
-Pass `--rotation X Y Z` for extrinsic XYZ Euler angles in degrees, or `--random-rotation` to sample each angle from an
-equal mixture of Gaussians centered at 25° and 65° (σ = 5°; 3σ reaches 10°–40° or 50°–80°). The distribution is not
-truncated, so angles outside those ranges remain possible but unlikely. Random rotations are reproducible with
-`--seed`. Rotation is applied before voxelization; the rotated bounds are normalized to fit the target cube, and the
-applied angles and distribution are recorded in the manifest.
+## End-to-end workflow and method integration
 
-The resulting `gt/` folder contains the normalized reference mesh, voxel-surface point cloud, 64³ volume and BINVOX
-inputs, visibility normals, the original source mesh and a preparation manifest.
-
-## Registering a method
-
-A method is any command that reads the inputs of `gt/` and writes a mesh to `$OUTPUT_MESH` (`base.<ext>`).
-Its raw output is converted to the GT frame from the `alignment` entry (`frame`, `swap_xz`, `scale_divisor`,
-`offset_voxels`, `offset_voxels_by_grid`), following DGNS's deterministic `raw_to_gt_frame` postprocess; no
-per-shape fitting to the GT is applied. See `alignment.py`; available placeholders are listed in `pipeline.py`.
-`methods/command_runner.py` centralizes OS-aware command execution; pass an executable and argument list instead of
-assembling a shell command string (the Reconstruction adapter uses a quoted Bash script only for WSL).
-
-```
-python add_method.py --name mc --path '$ROOT/adapters/run_mc.py' --args '--vol $VOL --output $OUTPUT_MESH' \
-    --output-ext obj --swap-xz --offset-voxels 1.0
-```
+For the staged end-to-end workflow, including preparing a shape, running methods and adding/testing a method, see the
+[examples guide](examples/README.md).
 
 ## Supporting a new 3D format
 
