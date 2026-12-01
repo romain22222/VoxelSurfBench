@@ -52,7 +52,7 @@ python add_method.py --name my_method `
 ```
 
 `add_method.py` adds the entry to `methods.json`. Arguments are tokenized like shell arguments; in PowerShell, single
-quotes keep `$...` placeholders literal until the benchmark pipeline substitutes their values. Use `--output-path` or
+quotes keep `$<placeholder>` literal until the benchmark pipeline substitutes their values. Use `--output-path` or
 `--output-glob` if the method writes somewhere other than `$OUTPUT_MESH`.
 
 Test the new method on the prepared shape first:
@@ -67,7 +67,7 @@ After the single-shape test succeeds, run it across the prepared shape collectio
 python run_method.py --method my_method --shapes-root experiments/shapes
 ```
 
-### `$...` placeholders
+### `$<placeholder>`
 
 The pipeline substitutes these placeholders before launching each method command:
 
