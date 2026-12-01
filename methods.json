@@ -169,6 +169,21 @@
       "frame": "gt"
     }
   },
+  "numgradpull": {
+    "path": "$ROOT/methods/NumGrad-Pull/run.py",
+    "args": [
+      "--repo-dir", "$ROOT/methods/NumGrad-Pull/NumGrad-Pull",
+      "--points", "$GT_DIR/$SHAPE_NAME.ply",
+      "--grid-dim", "$GRID_DIM",
+      "--shape-name", "$SHAPE_NAME",
+      "--work-dir", "$WORKDIR/npn",
+      "--output-mesh", "$OUTPUT_MESH"
+    ],
+    "output_ext": "ply",
+    "alignment": {
+      "frame": "gt"
+    }
+  },
   "ndc": {
     "path": "$ROOT/methods/NDC/run.py",
     "args": [
