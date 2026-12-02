@@ -170,13 +170,29 @@
     }
   },
   "numgradpull": {
-    "path": "$ROOT/methods/NumGrad-Pull/run.py",
+    "path": "$ROOT/methods/NumGrad-pull/run.py",
     "args": [
-      "--repo-dir", "$ROOT/methods/NumGrad-Pull/NumGrad-Pull",
+      "--repo-dir", "$ROOT/methods/NumGrad-pull/NumGrad-Pull",
       "--points", "$GT_DIR/$SHAPE_NAME.ply",
       "--grid-dim", "$GRID_DIM",
       "--shape-name", "$SHAPE_NAME",
-      "--work-dir", "$WORKDIR/npn",
+      "--work-dir", "$WORKDIR/numgradpull",
+      "--output-mesh", "$OUTPUT_MESH"
+    ],
+    "output_ext": "ply",
+    "alignment": {
+      "frame": "gt"
+    }
+  },
+  "ngpn": {
+    "path": "$ROOT/methods/NumGrad-pull/run.py",
+    "args": [
+      "--repo-dir", "$ROOT/methods/NumGrad-pull/NumGrad-Pull",
+      "--points", "$GT_DIR/$SHAPE_NAME.ply",
+      "--visnormals", "$VISNORMS",
+      "--grid-dim", "$GRID_DIM",
+      "--shape-name", "$SHAPE_NAME",
+      "--work-dir", "$WORKDIR/ngpn",
       "--output-mesh", "$OUTPUT_MESH"
     ],
     "output_ext": "ply",

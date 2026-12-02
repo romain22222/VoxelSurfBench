@@ -18,10 +18,10 @@ from python_env import python_executable
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run NumGrad-Pull on a point cloud.")
+    parser = argparse.ArgumentParser(description="Run NumGrad-Pull with optional visibility normals.")
     parser.add_argument("--repo-dir", type=Path, required=True)
-    parser.add_argument("--points", type=Path, help="Point cloud (.ply or .xyz, first 3 columns = xyz).")
-    parser.add_argument("--visnormals", type=Path, help="Voxel-derived visibility normals (x y z nx ny nz); only the positions are used. Replaces --points.")
+    parser.add_argument("--points", type=Path, required=True, help="Point cloud (.ply or .xyz, first 3 columns = xyz).")
+    parser.add_argument("--visnormals", type=Path, help="Voxel-derived visibility normals (x y z nx ny nz) used for normal loss supervision.")
     parser.add_argument("--grid-dim", type=int, help="Voxel grid size; required with --visnormals.")
     parser.add_argument("--shape-name", required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
@@ -43,19 +43,25 @@ def load_points(path: Path) -> np.ndarray:
     return points
 
 
-def load_visnormals_positions(path: Path, grid_dim: int) -> np.ndarray:
-    """Voxel surface points from visnormals.xyz, in the same frame NPN uses.
-
-    DGtal lattice coordinates are half-voxel centred with reversed X/Z order, so we
-    swap X/Z and map to [-0.5, 0.5] exactly like methods/NPN/run.py.
-    """
-    raw = np.loadtxt(path, dtype=np.float64)
+def prepare_visibility_normals(source: Path, destination: Path, grid_dim: int) -> None:
+    """Convert DGtal visibility normals into the frame expected by NPN/NumGrad-Pull data loaders."""
+    raw = np.loadtxt(source, dtype=np.float64)
     if raw.ndim == 1:
         raw = raw.reshape(1, -1)
-    if raw.shape[1] < 3 or not np.isfinite(raw).all():
-        raise ValueError(f"Invalid visibility normals: {path}")
-    positions = raw[:, :3][:, [2, 1, 0]]
-    return (positions - 0.5) / float(grid_dim) - 0.5
+    if not np.isfinite(raw).all():
+        raise ValueError(f"Visibility normals contain non-finite values: {source}")
+
+    if raw.shape[1] >= 6:
+        positions = raw[:, :3][:, [2, 1, 0]]
+        positions = (positions - 0.5) / float(grid_dim) - 0.5
+        normals = raw[:, 3:6][:, [2, 1, 0]]
+        converted = np.column_stack((positions, normals))
+    elif raw.shape[1] == 3:
+        converted = raw[:, [2, 1, 0]]
+    else:
+        raise ValueError(f"Expected visibility normals with 3 or 6 columns, got {raw.shape}: {source}")
+
+    np.savetxt(destination, converted, fmt="%.9g")
 
 
 def write_input_ply(points: np.ndarray, destination: Path) -> tuple[np.ndarray, float]:
@@ -81,7 +87,13 @@ def restore_mesh_frame(mesh_path: Path, center: np.ndarray, scale: float) -> Non
     mesh.export(mesh_path)
 
 
-def create_config(template: Path, destination: Path, data_dir: Path, output_root: Path, maxiter: int | None) -> None:
+def create_config(
+    template: Path,
+    destination: Path,
+    data_dir: Path,
+    output_root: Path,
+    maxiter: int | None,
+) -> None:
     replacements = {
         "data_dir": data_dir.resolve().as_posix().rstrip("/") + "/",
         "base_exp_dir": output_root.resolve().as_posix().rstrip("/") + "/",
@@ -102,7 +114,9 @@ def create_config(template: Path, destination: Path, data_dir: Path, output_root
                 found.add("maxiter")
                 continue
         lines.append(line)
-    required = set(replacements) | ({"maxiter"} if maxiter is not None else set())
+    required = set(replacements)
+    if maxiter is not None:
+        required.add("maxiter")
     missing = required - found
     if missing:
         raise ValueError(f"NumGrad-Pull config is missing settings: {', '.join(sorted(missing))}")
@@ -113,7 +127,7 @@ def create_config(template: Path, destination: Path, data_dir: Path, output_root
 def main() -> int:
     args = parse_args()
     repo_dir = args.repo_dir.resolve()
-    points_path = args.points.resolve() if args.points else None
+    points_path = args.points.resolve()
     visnormals = args.visnormals.resolve() if args.visnormals else None
     work_dir = args.work_dir.resolve()
     output_mesh = args.output_mesh.resolve()
@@ -123,15 +137,12 @@ def main() -> int:
         raise FileNotFoundError(f"NumGrad-Pull repository not found: {repo_dir}. Run methods/NumGrad-pull/build.py first.")
     if not python.is_file():
         raise FileNotFoundError(f"Shared Python environment not found: {python}. Run methods/NumGrad-pull/build.py first.")
-    if (points_path is None) == (visnormals is None):
-        raise ValueError("Provide exactly one of --points or --visnormals.")
-    if visnormals is not None:
-        if not visnormals.is_file():
-            raise FileNotFoundError(f"NumGrad-Pull visibility normals not found: {visnormals}")
-        if args.grid_dim is None or args.grid_dim < 1:
-            raise ValueError("--grid-dim must be positive when --visnormals is supplied.")
-    elif not points_path.is_file():
+    if not points_path.is_file():
         raise FileNotFoundError(f"NumGrad-Pull point cloud not found: {points_path}")
+    if visnormals is not None and not visnormals.is_file():
+        raise FileNotFoundError(f"NumGrad-Pull visibility normals not found: {visnormals}")
+    if visnormals is not None and (args.grid_dim is None or args.grid_dim < 1):
+        raise ValueError("--grid-dim must be positive when --visnormals is supplied.")
 
     data_dir = work_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -139,12 +150,13 @@ def main() -> int:
     stale = data_dir / f"{args.shape_name}.npz"
     if stale.exists():
         stale.unlink()
-    cloud = (
-        load_visnormals_positions(visnormals, int(args.grid_dim))
-        if visnormals is not None
-        else load_points(points_path)
-    )
+    cloud = load_points(points_path)
     center, scale = write_input_ply(cloud, data_dir / f"{args.shape_name}.ply")
+    visnormals_data = data_dir / f"{args.shape_name}_visnormals.xyz"
+    if visnormals is not None:
+        prepare_visibility_normals(visnormals, visnormals_data, int(args.grid_dim))
+    elif visnormals_data.exists():
+        visnormals_data.unlink()
 
     run_name = "reconstruction"
     output_root = work_dir / "outs"
@@ -152,7 +164,13 @@ def main() -> int:
     if run_output.exists():
         shutil.rmtree(run_output)
     config = work_dir / f"{args.shape_name}_ngpull.conf"
-    create_config(repo_dir / "confs" / "ngpull.conf", config, data_dir, output_root, args.maxiter)
+    create_config(
+        repo_dir / "confs" / "ngpull.conf",
+        config,
+        data_dir,
+        output_root,
+        args.maxiter,
+    )
 
     check_cuda = (
         "import torch\n"
