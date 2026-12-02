@@ -31,7 +31,7 @@ in voxel units and run information.
 | Script | Purpose |
 |---|---|
 | `add_method.py` | register a method in `methods.json` (command line, or interactive when run without parameters / with `-i`) |
-| `run_shape.py --shape-dir S [--methods a,b]` | all methods on one shape |
+| `run_shape.py --shape-dir S [--methods a,b] [--recurse N]` | all methods on one shape or shapes at a selected depth under a root |
 | `run_shape.py --shape-dir S --recenter-only` | recompute volume-based recentering/metrics from existing `base.*` meshes |
 | `run_method.py --method M [--shapes-root R]` | one method on all shapes |
 | `run_method.py --method M --shapes-root R --recenter-only` | recenter existing outputs for one method across shapes |
@@ -42,6 +42,9 @@ in voxel units and run information.
 Common options of the runners: `--overwrite`, `--recenter-only`, `--stop-on-error`, `--dry-run`, `--python`,
 `--surface-samples`, `--simplify-face-ratio` (optional mesh decimation before alignment and metrics; for example, `0.1`
 targets 10% of the faces). Decimation is disabled by default; `pymeshlab` is required when it is enabled.
+For `run_shape.py`, `--recurse 0` (default) treats `S` as one shape, `--recurse 1` selects its direct child shapes,
+`--recurse 2` selects shapes two directory levels below it, and `--recurse -1` searches all depths. The depth is exact
+except for `-1`; use `--dry-run` to preview the selected shapes and resolved method commands.
 All experiment data belongs below `experiments/`, which is ignored by git. `run_method.py` and
 `recompute_metrics.py` search it recursively; use `--shapes-root experiments/shapes_128` to restrict the set.
 `methods.json` contains the bundled methods; add more with `add_method.py` before using the runners.

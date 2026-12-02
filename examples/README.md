@@ -39,6 +39,25 @@ python run_shape.py --shape-dir experiments/shapes/octaflower
 To select only some methods, pass a comma-separated list such as `--methods mc,dc`. Each method writes its output to
 `experiments/shapes/octaflower/<method>/`; `results.json` records metrics and run details.
 
+## 3b. Run methods on a folder of shapes
+
+`run_shape.py --recurse N` treats `--shape-dir` as a root and selects shape folders whose `gt/` directory is exactly
+`N` levels below it. A shape folder is recognized by its `gt/` directory. The default `--recurse 0` keeps the single-
+shape behavior; `1` selects direct child shapes, `2` selects grandchildren, and `-1` searches all depths. Unless
+`--methods` is specified, every registered method is run on every selected shape.
+
+Preview all shapes under `experiments/` first, then launch the runs:
+
+```powershell
+python run_shape.py --shape-dir experiments --recurse -1 --dry-run
+python run_shape.py --shape-dir experiments --recurse -1
+```
+
+For example, `--recurse 2` selects both `experiments/shapes/octaflower/` and nested shape folders such as
+`experiments/shapes_rot/octaflower_1/`, while excluding shapes at other depths. Add `--methods mc,dc` to restrict the
+methods, or `--stop-on-error` to stop after the first failed run. Existing successful results are skipped by default;
+add `--overwrite` to rerun them.
+
 ## 4. Add and test a method
 
 An adapter invokes the external method, passes it the required inputs and writes its mesh to `$OUTPUT_MESH`. Replace
